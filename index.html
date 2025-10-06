@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Kalkulator</title>
+  <style>
+    :root{
+      --bg:#0f1220; --panel:#151933; --muted:#8b93b3; --text:#e9ecff; --accent:#6e8bff; --accent-2:#21d4a3; --danger:#ff6b6b;
+      --radius:18px;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{margin:0;background:radial-gradient(1000px 600px at 80% -10%, #1e2550 0%, #0f1220 40%), var(--bg); font-family:Inter, system-ui, -apple-system, Segoe UI, Roboto, Arial, Helvetica, sans-serif; color:var(--text); display:grid; place-items:center}
+
+    .calc{width:min(380px, 92vw); background:linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0)); border:1px solid rgba(255,255,255,0.09); border-radius:var(--radius); box-shadow:0 20px 60px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.05); overflow:hidden}
+
+    .display{padding:18px 18px 10px; text-align:right; background:var(--panel)}
+    .history{height:24px; opacity:.7; font-size:.9rem; overflow:hidden; white-space:nowrap; text-overflow:ellipsis}
+    .result{font-variant-numeric:tabular-nums; font-size:2.4rem; line-height:1.2; word-break:break-all; min-height:2.8ch}
+
+    .keys{display:grid; grid-template-columns:repeat(4, 1fr); gap:10px; padding:14px; background:transparent}
+    button{appearance:none; border:0; border-radius:14px; padding:16px; font-size:1.1rem; color:var(--text); background:#20264d; cursor:pointer; transition:transform .02s ease, filter .15s ease, background .2s ease; box-shadow: 0 6px 18px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.06)}
+    button:active{transform:translateY(1px)}
+    button.op{background:#27306a}
+    button.ac{background:#32254b}
+    button.ac,.danger{color:#ffd6d6}
+    button.eq{background:linear-gradient(90deg, var(--accent), #7ec8ff); color:#0b1027; font-weight:700}
+    button.zero{grid-column:span 2}
+
+    .footer{padding:8px 14px 16px; text-align:center; font-size:.8rem; color:var(--muted)}
+    kbd{background:#0d1130; border:1px solid rgba(255,255,255,.08); padding:2px 6px; border-radius:6px; color:#bfc6ff}
+  </style>
+</head>
+<body>
+  <div class="calc" role="application" aria-label="Kalkulator">
+    <div class="display" aria-live="polite">
+      <div class="history" id="history">&nbsp;</div>
+      <div class="result" id="result">0</div>
+    </div>
+
+    <div class="keys" id="keys">
+      <button class="ac" data-key="AC" title="Bersihkan (Esc)">AC</button>
+      <button class="danger" data-key="DEL" title="Hapus satu (Backspace)">DEL</button>
+      <button class="op" data-key="%">%</button>
+      <button class="op" data-key="÷">÷</button>
+
+      <button data-key="7">7</button>
+      <button data-key="8">8</button>
+      <button data-key="9">9</button>
+      <button class="op" data-key="×">×</button>
+
+      <button data-key="4">4</button>
+      <button data-key="5">5</button>
+      <button data-key="6">6</button>
+      <button class="op" data-key="-">−</button>
+
+      <button data-key="1">1</button>
+      <button data-key="2">2</button>
+      <button data-key="3">3</button>
+      <button class="op" data-key="+">+</button>
+
+      <button data-key="±" title="Plus/Minus (M)">±</button>
+      <button class="zero" data-key="0">0</button>
+      <button data-key=".">.</button>
+
+      <button class="eq" data-key="=" title="Sama dengan (Enter)">=</button>
+    </div>
+
+    <div class="footer">Shortcut: <kbd>Enter</kbd>=hasil • <kbd>Backspace</kbd>=hapus • <kbd>Esc</kbd>=clear • <kbd>M</kbd>=±</div>
+  </div>
+
+  <script>
+    (function(){
+      const keys = document.getElementById('keys');
+      const historyEl = document.getElementById('history');
+      const resultEl = document.getElementById('result');
+
+      let expr = '';
+      let lastAnswer = null;
+
+      function updateDisplay(){
+        historyEl.textContent = expr || '\u00A0';
+        resultEl.textContent = (expr === '' ? (lastAnswer ?? 0) : prettyPreview(expr));
+      }
+
+      function prettyPreview(s){
+        // preview last number with thousand separators if safe
+        try{
+          const sanitized = normalize(s);
+          // Evaluate only if ends with a number or ")"
+          if(/[0-9)]$/.test(sanitized)){
+            const val = safeEval(sanitized);
+            if(Number.isFinite(val)) return formatNumber(val);
+          }
+        }catch(_){/* ignore */}
+        return s.replaceAll('*','×').replaceAll('/', '÷');
+      }
+
+      function formatNumber(n){
+        const str = n.toString();
+        if (Math.abs(n) >= 1e9 || (Math.abs(n) > 0 && Math.abs(n) < 1e-6)){
+          return n.toExponential(6).replace(/\.0+e/,'e');
+        }
+        const [i, d] = str.split('.');
+        const int = i.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+        return d ? `${int},${d.slice(0,10)}` : int; // id locale-style
+      }
+
+      function normalize(s){
+        return s.replace(/[×x]/g,'*').replace(/÷/g,'/');
+      }
+
+      const allowed = /^[0-9+\-*/().%\s]+$/;
+      function safeEval(s){
+        const t = normalize(s).replace(/\s+/g,'');
+        if(!allowed.test(t)) throw new Error('Invalid chars');
+        // prevent dangerous sequences
+        if(/\*{3,}|\/{3,}|\+{3,}|\-{3,}/.test(t)) throw new Error('Invalid op');
+        if(!balancedParens(t)) throw new Error('Unbalanced');
+        // % operator: a%b (JS) or treat as percentage when used like 50%
+        const transformed = t
+          .replace(/(\d+(?:\.\d+)?)%/g, '($1/100)') // 50% => (50/100)
+          ;
+        // Use Function (safer than eval in this context) to evaluate arithmetic only
+        // eslint-disable-next-line no-new-func
+        return Function(`"use strict"; return (${transformed});`)();
+      }
+
+      function balancedParens(t){
+        let c=0; for(const ch of t){ if(ch==='(') c++; else if(ch===')'){ c--; if(c<0) return false; } } return c===0;
+      }
+
+      function input(key){
+        if(key === 'AC'){ expr=''; lastAnswer=null; return updateDisplay(); }
+        if(key === 'DEL'){ expr = expr.slice(0,-1); return updateDisplay(); }
+        if(key === '±'){
+          // Toggle sign on the last number
+          const m = expr.match(/(.*?)([+-]?)(\d*\.?\d+)(?!.*\d)/);
+          if(m){
+            const head=m[1]||''; const sign=m[2]; const num=m[3];
+            const newSign = (sign === '-' ? '' : '-')
+            expr = head + newSign + num;
+          } else if(resultEl.textContent && resultEl.textContent !== '0'){
+            expr = (resultEl.textContent.startsWith('-') ? resultEl.textContent.slice(1) : '-' + resultEl.textContent);
+          }
+          return updateDisplay();
+        }
+        if(key === '='){
+          try{
+            const val = safeEval(expr || (lastAnswer?.toString() ?? '0'));
+            lastAnswer = val;
+            expr = '';
+            historyEl.textContent = formatPostfix(val);
+            resultEl.textContent = formatNumber(val);
+          }catch(e){
+            historyEl.textContent = 'Error';
+            resultEl.textContent = 'Periksa ekspresi';
+          }
+          return;
+        }
+        // Replace repeated operators (except minus as negative)
+        if(/[+*/÷×]/.test(key)){
+          if(expr === '' && lastAnswer != null){ expr = lastAnswer.toString(); }
+          // prevent two operators in a row like ++, **, etc.
+          expr = expr.replace(/[+\-*/÷×]+$/,'');
+        }
+        if(key === '.'){
+          // prevent double decimal within the current number segment
+          const seg = expr.split(/[^0-9.]/).pop();
+          if(seg.includes('.')) return; 
+        }
+        expr += key;
+        updateDisplay();
+      }
+
+      function formatPostfix(val){
+        return `Ans = ${val}`;
+      }
+
+      keys.addEventListener('click', e=>{
+        const btn = e.target.closest('button');
+        if(!btn) return; input(btn.dataset.key);
+      });
+
+      document.addEventListener('keydown', e=>{
+        const map = {
+          'Enter':'=', '=':'=', 'Backspace':'DEL', 'Escape':'AC', ',':'.', 'm':'±', 'M':'±'
+        };
+        let k = map[e.key] || e.key;
+        if(k === '/') k = '÷';
+        if(k === '*') k = '×';
+        if(/^([0-9]|[+\-×÷.%()]|\.|=|m|M)$/.test(k) || ['Enter','Backspace','Escape'].includes(e.key)){
+          e.preventDefault(); input(k);
+        }
+      });
+
+      // double click result to copy
+      resultEl.addEventListener('dblclick', async ()=>{
+        try{ await navigator.clipboard.writeText(resultEl.textContent.replace(/\./g,'').replace(',', '.')); historyEl.textContent = 'Tersalin ke clipboard'; }catch(_){ /* ignore */ }
+      });
+
+      updateDisplay();
+    })();
+  </script>
+</body>
+</html>
